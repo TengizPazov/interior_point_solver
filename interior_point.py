@@ -55,7 +55,7 @@ def restore_equalities(x, h, tol):
 
         J = jacobian(h, x)
 
-        dx = np.linalg.lstsq(J, -residual)[0]
+        dx = np.linalg.lstsq(J, -residual, rcond=None)[0]
         step = 1.0
         for _ in range(50):
             trial = x + step * dx
@@ -72,8 +72,8 @@ def restore_equalities(x, h, tol):
 
 
 def interior_point(
-    f, x0, mu0=1.0, theta=0.5, tol=1e-5,
-    grad_tol=2e-5, eq_tol=1e-12, max_outer=60, max_inner=5e5,
+    f, x0, *, g=None, h=None, mu0=1.0, theta=0.5, tol=1e-5,
+    grad_tol=2e-5, eq_tol=1e-12, max_outer=60, max_inner=500_000,
 ):
     x = np.array(x0, dtype=float)
 
@@ -100,7 +100,7 @@ def interior_point(
             if hx.size:
                 J = jacobian(h, x)
 
-                nu = np.linalg.lstsq(J.T, -grad)[0]
+                nu = np.linalg.lstsq(J.T, -grad, rcond=None)[0]
                 grad += J.T @ nu
 
             if max_residual(grad) <= grad_tol:
@@ -114,6 +114,10 @@ def interior_point(
 
                 if trial is not None:
                     trial_slack = -values(g, trial)
+                    if not np.all(np.isfinite(trial_slack) & (trial_slack > 0)):
+                        step *= 0.5
+                        continue
+
                     change = float(f(trial)) - fx
                     change -= mu * np.sum(np.log(trial_slack) - log_slack)
 
