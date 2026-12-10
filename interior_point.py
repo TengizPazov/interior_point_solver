@@ -81,6 +81,10 @@ def interior_point(
     hx = values(h, x)
     eq_error = max_residual(hx)
 
+
+    if not (np.all(gx < 0) and eq_error <= eq_tol):
+        raise ValueError("начальная точка должна быть в допустимой области")
+    
     m = gx.size
     mu = mu0 if m else 0.0
 
