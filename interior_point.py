@@ -1,148 +1,104 @@
 import numpy as np
 
-'''
-начальная точка обязательно должна быть из допустимой области!
-а x0 - именно массив R чисел, не одно число
-'''
-x0 = [0.5, 1.5]
+
+x0 = np.array([0.5, 0.5, 0.5, 0.5, 0.5, 0.5])
+w = np.array([8, 6, 5, 4, 3, 2])
 
 
 def f(x):
-    return (x[0] - 2) ** 2 + x[1] ** 2
-def g(x):
-    return [x[0] - 1]
+    return -(w.T @ np.log(1 + x))
 
 
-def h(x):
-    return [x[0] + x[1] - 2]
+
+def grad_f(x):
+    return -w / (1 + x)
 
 
-def values(func, x):
-    if func is None:
-        return np.empty(0)
-    return np.asarray(func(x), dtype=float).reshape(-1)
+#Гессиан
+def hess_f(x):
+    return np.diag(w / (1 + x) ** 2)
+#матрица ограничений
+A = np.array([[-1, 0, 0, 0, 0, 0],
+              [0, -1, 0, 0, 0, 0],
+              [0, 0, -1, 0, 0, 0],
+              [0, 0, 0, -1, 0, 0],
+              [0, 0, 0, 0, -1, 0],
+              [0, 0, 0, 0, 0, -1],
+              [1, 1, 1, 1, 1, 1],
+              [1, 1, 0, 0, 0, 0],
+              [0, 0, 1, 1, 1, 0],
+              ])
+b = np.array([0, 0, 0, 0, 0, 0, 9, 3, 4])
 
 
-def jacobian(func, x):
-    step = 1e-5
-    J = np.empty((values(func, x).size, x.size))
-
-    for i in range(x.size):
-        x_plus = x.copy()
-        x_minus = x.copy()
-        x_plus[i] += step
-        x_minus[i] -= step
-        J[:, i] = (values(func, x_plus) - values(func, x_minus)) / (2 * step)
-
-    return J
-
-
-def max_residual(residual):
-    return np.max(np.abs(residual), initial=0.0)
-
-
-def restore_equalities(x, h, tol):
-    if h is None:
-        return x
-
-    for _ in range(25):
-        residual = values(h, x)
-        error = max_residual(residual)
-        if error <= tol:
-            return x
-        if not np.isfinite(error):
-            return None
-
-        J = jacobian(h, x)
-
-        dx = np.linalg.lstsq(J, -residual, rcond=None)[0]
-        step = 1.0
-        for _ in range(50):
-            trial = x + step * dx
-            if max_residual(values(h, trial)) < error:
-                x = trial
-                break
-            step *= 0.5
-        else:
-            return None
-
-    if max_residual(values(h, x)) <= tol:
-        return x
-    return None
-
-
-def interior_point(
-    f, x0, *, g=None, h=None, mu0=1.0, theta=0.5, tol=1e-5,
-    grad_tol=2e-5, eq_tol=1e-12, max_outer=60, max_inner=500_000,
-):
+def interior_point(f, x0, A, b, grad_f, hess_f, mu0=1.0, theta=0.2, tol=1e-5, inner_tol=1e-8, max_outer=100):
     x = np.array(x0, dtype=float)
+    A = np.asarray(A, dtype=float)
+    b = np.asarray(b, dtype=float)
 
-    gx = values(g, x)
-    hx = values(h, x)
-    eq_error = max_residual(hx)
-
-
-    if not (np.all(gx < 0) and eq_error <= eq_tol):
-        raise ValueError("начальная точка должна быть в допустимой области")
-    
-    m = gx.size
-    mu = mu0 if m else 0.0
+    m = b.size
+    mu = mu0
+    history = []
 
     for i in range(max_outer):
-        step = 1.0
-        for iteration in range(max_inner + 1):
-            fx = float(f(x))
-            grad = jacobian(f, x)[0]
-            slack = -values(g, x)
-            if m:
-                grad += jacobian(g, x).T @ (mu / slack)
+        iteration = 0
+        while True:
+            slack = b - A @ x
+            phi = f(x) - mu * np.sum(np.log(slack))
 
-            if hx.size:
-                J = jacobian(h, x)
+            scaled_A = A / slack[:, None]
+            grad = grad_f(x) + A.T @ (mu / slack)
+            H = hess_f(x) + mu * (scaled_A.T @ scaled_A)
+            #шаг Ньютона
+            d = np.linalg.solve(H, -grad)
 
-                nu = np.linalg.lstsq(J.T, -grad, rcond=None)[0]
-                grad += J.T @ nu
-
-            if max_residual(grad) <= grad_tol:
-                break
-            if iteration == max_inner:
-                return None
-
-            log_slack = np.log(slack)
+            #Ньютон
+            step = 1.0
             for _ in range(50):
-                trial = restore_equalities(x - step * grad, h, eq_tol)
-
-                if trial is not None:
-                    trial_slack = -values(g, trial)
-                    if not np.all(np.isfinite(trial_slack) & (trial_slack > 0)):
-                        step *= 0.5
-                        continue
-
-                    change = float(f(trial)) - fx
-                    change -= mu * np.sum(np.log(trial_slack) - log_slack)
-
-                    if change < 0:
-                        x = trial
-                        step = min(1.0, 2.0 * step)
+                trial = x + step * d
+                trial_slack = b - A @ trial
+                if np.all(trial_slack > 0): #проверка точки на строгую допустимость
+                    trial_phi = f(trial) - mu * np.sum(np.log(trial_slack))
+                    if trial_phi <= phi + 1e-4 * step * (grad @ d):
                         break
-
                 step *= 0.5
-
             else:
-                return None
+                return None, history
+
+            decrease = phi - trial_phi
+            x = trial
+            iteration += 1
+            if 0 <= decrease <= inner_tol:
+                break
+
+        history.append((mu, f(x), np.min(trial_slack), iteration, decrease))
 
         # аналогично при следующем мю
         if m * mu <= tol:
-            return x
+            return x, history
         mu *= theta
 
-    return None
+    return None, history
 
 
 if __name__ == "__main__":
-    x = interior_point(f, x0, g=g, h=h)
+    x, history = interior_point(f, x0, A=A, b=b, grad_f=grad_f, hess_f=hess_f)
+
+    row_format = "{:>12}  {:>15}  {:>14}  {:>5}  {:>16}"
+    header = row_format.format("mu", "f(x)", "мин. запас", "шагов", "уменьшение phi") #числа шагов == число принятых во внутреннем цикле
+    print(header)
+    total_steps = 0
+    for mu, fx, min_slack, steps, decrease in history:
+        print(row_format.format(
+            round(mu, 10), round(fx, 10), round(min_slack, 11),
+            steps, round(decrease, 18),
+        ))
+        total_steps += steps
+
+    print()
     if x is None:
         print("не сошелся")
     else:
+        print("Всего принятых шагов Ньютона:", total_steps)
         print("x:", x)
         print("f:", f(x))
