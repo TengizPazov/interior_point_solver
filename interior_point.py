@@ -82,7 +82,7 @@ def interior_point(f, x0, A, b, grad_f, hess_f, mu0=1.0, theta=0.2, tol=1e-5, in
 
 
 if __name__ == "__main__":
-    x, history = interior_point(f, x0, A=A, b=b, grad_f=grad_f, hess_f=hess_f)
+    x, history = interior_point(f, x0, A, b, grad_f, hess_f)
 
     row_format = "{:>12}  {:>15}  {:>14}  {:>5}  {:>16}"
     header = row_format.format("mu", "f(x)", "мин. запас", "шагов", "уменьшение phi") #числа шагов == число принятых во внутреннем цикле
