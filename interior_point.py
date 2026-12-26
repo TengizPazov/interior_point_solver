@@ -97,13 +97,13 @@ def find_start(A, b, bounded=False):
     b = np.asarray(b, dtype=float)
     C, rhs = A, b
     if not bounded:
-        # x = u/v, где |u_i| < 1 и 0 < v < 1.
+
         n = A.shape[1]
         unit = np.eye(n + 1)
         C = np.vstack((np.c_[A, -b], -unit[-1], unit, -unit[:-1]))
         rhs = np.r_[np.zeros(b.size + 1), np.ones(2*n + 1)]
 
-    # Минимизируем t при C @ z - t <= rhs.
+
     A_aux = np.c_[C, -np.ones(rhs.size)]
     y0 = np.r_[np.zeros(C.shape[1]), 1 - rhs.min()]
     y, history = interior_point(f_aux, y0, A_aux, rhs, grad_aux, hess_aux)
@@ -167,7 +167,6 @@ def example2():
     cond = (3 + 4/eps**2) / 3
     print(f"До замены: {status}, шагов: {count_steps(history)}, cond(H) = {cond:.3e}")
 
-    # x1 + x2 - 2 = eps * v, поэтому |v| <= 1.
     D = np.array([[1, eps/2], [-1, eps/2]])
     B = np.vstack((-D, [0, 1], [0, -1]))
 
